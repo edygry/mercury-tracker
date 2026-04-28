@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mercury Tracker</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #f5f5f5; color: #333; min-height: 100vh; padding: 40px 16px;
+    }
+    .app { max-width: 480px; margin: 0 auto; }
+    h1 { font-size: 24px; margin-bottom: 8px; }
+    .subtitle { color: #666; margin-bottom: 24px; font-size: 14px; }
+    .status {
+      padding: 16px; border-radius: 12px; margin-bottom: 24px;
+      background: #e8f5e9; border: 2px solid #4caf50;
+    }
+    .status.warning { background: #fff3e0; border-color: #ff9800; }
+    .status.danger { background: #ffebee; border-color: #f44336; }
+    .status h2 { font-size: 18px; margin-bottom: 4px; }
+    .status p { font-size: 14px; color: #555; }
+    .status .mcg { font-size: 28px; font-weight: 700; margin: 8px 0; }
+    .status .limit { font-size: 13px; color: #888; }
+    .card {
+      background: white; border-radius: 12px; padding: 16px; margin-bottom: 16px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    }
+    .card h3 { font-size: 16px; margin-bottom: 12px; }
+    .form-row { display: flex; gap: 8px; margin-bottom: 12px; }
+    .form-row input, .form-row select {
+      flex: 1; padding: 10px 12px; border: 1px solid #ddd; border-radius: 8px;
+      font-size: 16px; outline: none;
+    }
+    .form-row input:focus, .form-row select:focus { border-color: #4a90d9; }
+    button {
+      padding: 10px 20px; background: #4a90d9; color: white; border: none;
+      border-radius: 8px; font-size: 16px; cursor: pointer; width: 100%;
+    }
+    button:hover { background: #357abd; }
+    .log { list-style: none; }
+    .log li {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 10px 0; border-bottom: 1px solid #eee;
+    }
+    .log li:last-child { border-bottom: none; }
+    .log .date { color: #888; font-size: 13px; }
+    .log .amount { font-weight: 600; }
+    .log .delete {
+      background: none; border: none; color: #ccc; font-size: 18px;
+      cursor: pointer; padding: 0 4px; width: auto;
+    }
+    .log .delete:hover { color: #e74c3c; }
+    .empty { text-align: center; color: #999; padding: 24px 0; font-size: 14px; }
+    .info { font-size: 13px; color: #888; line-height: 1.6; }
+    .info strong { color: #555; }
+    .settings { display: flex; flex-direction: column; gap: 12px; }
+    .settings label { font-size: 14px; color: #555; }
+    .settings input {
+      padding: 10px 12px; border: 1px solid #ddd; border-radius: 8px;
+      font-size: 16px; width: 100%;
+    }
+    .settings input:focus { border-color: #4a90d9; outline: none; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <h1>Mercury Tracker</h1>
+    <p class="subtitle">Track your weekly mercury intake from fish</p>
+
+    <div id="status" class="status">
+      <h2>Safe</h2>
+      <div class="mcg" id="mcgDisplay">0 mcg</div>
+      <p id="statusText">No fish this week</p>
+      <div class="limit" id="limitText"></div>
+    </div>
+
+    <div class="card">
+      <h3>Log Fish</h3>
+      <div class="form-row">
+        <select id="fishType">
+          <option value="ahi" data-mercury="0.35">Ahi Tuna (0.35 ppm)</option>
+          <option value="salmon" data-mercury="0.02">Salmon (0.02 ppm)</option>
+          <option value="swordfish" data-mercury="0.97">Swordfish (0.97 ppm)</option>
+          <option value="shrimp" data-mercury="0.01">Shrimp (0.01 ppm)</option>
+          <option value="tilapia" data-mercury="0.01">Tilapia (0.01 ppm)</option>
+          <option value="cod" data-mercury="0.11">Cod (0.11 ppm)</option>
+          <option value="tuna-canned" data-mercury="0.12">Canned Tuna (0.12 ppm)</option>
+          <option value="other" data-mercury="0">Other (custom)</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <input type="number" id="ozInput" placeholder="Ounces eaten" min="1" max="50" />
+        <input type="number" id="customMercury" placeholder="ppm" min="0" max="5" step="0.01" style="display:none" />
+      </div>
+      <button id="addBtn">Add Entry</button>
+    </div>
+
+    <div class="card">
+      <h3>This Week</h3>
+      <ul id="log" class="log"></ul>
+      <p id="empty" class="empty">No entries this week</p>
+    </div>
+
+    <div class="card">
+      <h3>Settings</h3>
+      <div class="settings">
+        <label>Body weight (lbs)
+          <input type="number" id="weightInput" placeholder="180" min="50" max="400" />
+        </label>
+      </div>
+    </div>
+
+    <div class="card info">
+      <strong>How it works:</strong><br>
+      Mercury (mcg) = ounces × 28.35 × ppm<br><br>
+      <strong>FDA limit:</strong> 0.47 mcg/kg body weight per week<br>
+      <strong>Ahi tuna:</strong> ~0.35 ppm mercury (moderate risk)<br><br>
+      Data stored locally in your browser.
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'mercury_tracker';
+    const FDA_LIMIT = 0.47; // mcg per kg per week
+
+    let data = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+    if (!data.entries) data.entries = [];
+    if (!data.weight) data.weight = 180;
+
+    const fishType = document.getElementById('fishType');
+    const ozInput = document.getElementById('ozInput');
+    const customMercury = document.getElementById('customMercury');
+    const addBtn = document.getElementById('addBtn');
+    const weightInput = document.getElementById('weightInput');
+    const log = document.getElementById('log');
+    const empty = document.getElementById('empty');
+    const status = document.getElementById('status');
+    const mcgDisplay = document.getElementById('mcgDisplay');
+    const statusText = document.getElementById('statusText');
+    const limitText = document.getElementById('limitText');
+
+    weightInput.value = data.weight;
+
+    function save() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    }
+
+    function getWeekStart() {
+      const now = new Date();
+      const day = now.getDay();
+      const diff = now.getDate() - day + (day === 0 ? -6 : 1);
+      const monday = new Date(now.setDate(diff));
+      monday.setHours(0, 0, 0, 0);
+      return monday.getTime();
+    }
+
+    function getWeeklyMercury() {
+      const weekStart = getWeekStart();
+      return data.entries
+        .filter(e => e.date >= weekStart)
+        .reduce((sum, e) => sum + e.mcg, 0);
+    }
+
+    function getWeeklyLimit() {
+      const kg = data.weight / 2.205;
+      return FDA_LIMIT * kg;
+    }
+
+    function updateStatus() {
+      const mcg = getWeeklyMercury();
+      const limit = getWeeklyLimit();
+      const pct = (mcg / limit) * 100;
+
+      mcgDisplay.textContent = mcg.toFixed(1) + ' mcg';
+      limitText.textContent = 'Limit: ' + limit.toFixed(1) + ' mcg/week';
+
+      status.className = 'status';
+      if (pct >= 100) {
+        status.classList.add('danger');
+        status.querySelector('h2').textContent = 'Over Limit';
+        statusText.textContent = 'Stop eating high-mercury fish this week';
+      } else if (pct >= 75) {
+        status.classList.add('warning');
+        status.querySelector('h2').textContent = 'Getting Close';
+        statusText.textContent = 'Stick to low-mercury fish for the rest of the week';
+      } else if (pct >= 50) {
+        status.classList.add('warning');
+        status.querySelector('h2').textContent = 'Moderate';
+        statusText.textContent = 'About halfway to your weekly limit';
+      } else {
+        status.querySelector('h2').textContent = 'Safe';
+        statusText.textContent = mcg === 0 ? 'No fish this week' : 'Well within safe limits';
+      }
+    }
+
+    function renderLog() {
+      const weekStart = getWeekStart();
+      const weekEntries = data.entries.filter(e => e.date >= weekStart).reverse();
+
+      log.innerHTML = '';
+      empty.style.display = weekEntries.length ? 'none' : 'block';
+
+      weekEntries.forEach(entry => {
+        const date = new Date(entry.date);
+        const li = document.createElement('li');
+        li.innerHTML = `
+          <span class="date">${date.toLocaleDateString()}</span>
+          <span class="amount">${entry.oz} oz ${entry.name} (${entry.mcg.toFixed(1)} mcg)</span>
+          <button class="delete">×</button>
+        `;
+        li.querySelector('.delete').addEventListener('click', () => {
+          data.entries = data.entries.filter(e => e.id !== entry.id);
+          save();
+          update();
+        });
+        log.appendChild(li);
+      });
+    }
+
+    function update() {
+      updateStatus();
+      renderLog();
+    }
+
+    fishType.addEventListener('change', () => {
+      customMercury.style.display = fishType.value === 'other' ? 'block' : 'none';
+    });
+
+    addBtn.addEventListener('click', () => {
+      const oz = parseFloat(ozInput.value);
+      if (!oz || oz <= 0) return;
+
+      let mercury;
+      if (fishType.value === 'other') {
+        mercury = parseFloat(customMercury.value);
+        if (!mercury || mercury <= 0) return;
+      } else {
+        mercury = parseFloat(fishType.options[fishType.selectedIndex].dataset.mercury);
+      }
+
+      const mcg = oz * 28.35 * mercury;
+      const name = fishType.options[fishType.selectedIndex].text.split('(')[0].trim();
+
+      data.entries.push({
+        id: Date.now(),
+        date: new Date().getTime(),
+        name,
+        oz,
+        mercury,
+        mcg
+      });
+
+      save();
+      ozInput.value = '';
+      update();
+    });
+
+    weightInput.addEventListener('change', () => {
+      const w = parseFloat(weightInput.value);
+      if (w && w > 0) {
+        data.weight = w;
+        save();
+        update();
+      }
+    });
+
+    update();
+  </script>
+</body>
+</html>
